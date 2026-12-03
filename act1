@@ -1,1 +1,146 @@
+<?php
+$curso     = $_GET['curso'] ?? '';
+$pagina    = max(1, (int)($_GET['pagina'] ?? 1));
+$porPagina = 5;
+$offset    = ($pagina - 1) * $porPagina;
+$conn      = null;
+
+try {
+    $conn = new PDO("mysql:host=localhost;dbname=escuela;charset=utf8", "root", "");
+    $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+    $st = $conn->prepare("SELECT COUNT(*) FROM alumno WHERE curso = :curso");
+    $st->execute([':curso' => $curso]);
+    $total = (int)$st->fetchColumn();
+
+    $st = $conn->prepare("SELECT matricula, nombre, apellidos, curso
+                          FROM alumno WHERE curso = :curso
+                          ORDER BY matricula LIMIT :limite OFFSET :offset");
+    $st->bindValue(':curso', $curso);
+    $st->bindValue(':limite', $porPagina, PDO::PARAM_INT);
+    $st->bindValue(':offset', $offset, PDO::PARAM_INT);
+    $st->execute();
+    $alumnos = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    echo "<h2>Alumnos de " . htmlspecialchars($curso) . "</h2>";
+    echo "<table border='1'>
+            <tr><th>Matrícula</th><th>Nombre</th><th>Apellidos</th><th>Curso</th></tr>";
+    foreach ($alumnos as $a) {
+        echo "<tr>
+                <td>" . htmlspecialchars($a['matricula']) . "</td>
+                <td>" . htmlspecialchars($a['nombre']) . "</td>
+                <td>" . htmlspecialchars($a['apellidos']) . "</td>
+                <td>" . htmlspecialchars($a['curso']) . "</td>
+              </tr>";
+    }
+    echo "</table>";
+
+    echo "<p>Total de alumnos del curso: $total</p>";
+
+    $cursoUrl = urlencode($curso);
+    if ($pagina > 1) {
+        echo "<a href='listado.php?curso=$cursoUrl&pagina=" . ($pagina - 1) . "'>Anterior</a> ";
+    }
+    if ($pagina * $porPagina < $total) {
+        echo "<a href='listado.php?curso=$cursoUrl&pagina=" . ($pagina + 1) . "'>Siguiente</a>";
+    }
+} catch (PDOException $e) {
+    echo "Error de conexión: " . $e->getMessage();
+} finally {
+    $conn = null;
+}
+
+<?php
+$matricula = $_POST['matricula'] ?? '';
+$nombre    = $_POST['nombre'] ?? '';
+$apellidos = $_POST['apellidos'] ?? '';
+$curso     = $_POST['curso'] ?? '';
+$conn      = null;
+
+try {
+    $conn = new PDO("mysql:host=localhost;dbname=escuela;charset=utf8", "root", "");
+    $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+    $st = $conn->prepare("SELECT COUNT(*) FROM alumno WHERE matricula = :m");
+    $st->execute([':m' => $matricula]);
+
+    if ($st->fetchColumn() > 0) {
+        echo "Error: ya existe un alumno con la matrícula " . htmlspecialchars($matricula) . ".<br>";
+        echo "<a href='formAlta.html'>Volver al formulario</a>";
+    } else {
+        $st = $conn->prepare("INSERT INTO alumno (matricula, nombre, apellidos, curso)
+                              VALUES (:m, :n, :a, :c)");
+        $st->execute([':m' => $matricula, ':n' => $nombre, ':a' => $apellidos, ':c' => $curso]);
+        echo "Alumno insertado correctamente.";
+    }
+} catch (PDOException $e) {
+    echo "Error: " . $e->getMessage();
+} finally {
+    $conn = null;
+}
+
+<?php
+$matricula = $_GET['matricula'] ?? '';
+$curso     = $_GET['curso'] ?? '';
+$conn      = null;
+
+try {
+    if (($_GET['confirmar'] ?? '') !== 'si') {
+        echo "¿Seguro que desea borrar al alumno " . htmlspecialchars($matricula) . "?<br>";
+        echo "<a href='bajaAlumno.php?matricula=" . urlencode($matricula) .
+             "&curso=" . urlencode($curso) . "&confirmar=si'>Sí</a> ";
+        echo "<a href='listado.php?curso=" . urlencode($curso) . "'>No</a>";
+    } else {
+        $conn = new PDO("mysql:host=localhost;dbname=escuela;charset=utf8", "root", "");
+        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+        $st = $conn->prepare("DELETE FROM alumno WHERE matricula = :m");
+        $st->execute([':m' => $matricula]);
+
+        if ($st->rowCount() > 0) {
+            echo "Alumno borrado correctamente.";
+        } else {
+            echo "No se ha encontrado al alumno.";
+        }
+        echo "<br><a href='listado.php?curso=" . urlencode($curso) . "'>Volver al listado</a>";
+    }
+} catch (PDOException $e) {
+    echo "Error: " . $e->getMessage();
+} finally {
+    $conn = null;
+}
+
+<?php
+$matricula = $_POST['matricula'] ?? '';
+$nombre    = $_POST['nombre'] ?? '';
+$apellidos = $_POST['apellidos'] ?? '';
+$curso     = $_POST['curso'] ?? '';
+$conn      = null;
+
+try {
+    $conn = new PDO("mysql:host=localhost;dbname=escuela;charset=utf8", "root", "");
+    $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+    $st = $conn->prepare("SELECT * FROM alumno WHERE matricula = :m");
+    $st->execute([':m' => $matricula]);
+    $alumno = $st->fetch(PDO::FETCH_ASSOC);
+
+    if (!$alumno) {
+        echo "Error: no existe ningún alumno con la matrícula " . htmlspecialchars($matricula) . ".";
+    } else {
+        $nombre    = ($nombre    !== '') ? $nombre    : $alumno['nombre'];
+        $apellidos = ($apellidos !== '') ? $apellidos : $alumno['apellidos'];
+        $curso     = ($curso     !== '') ? $curso     : $alumno['curso'];
+
+        $st = $conn->prepare("UPDATE alumno SET nombre = :n, apellidos = :a, curso = :c
+                              WHERE matricula = :m");
+        $st->execute([':n' => $nombre, ':a' => $apellidos, ':c' => $curso, ':m' => $matricula]);
+
+        echo "Alumno modificado correctamente.";
+    }
+} catch (PDOException $e) {
+    echo "Error: " . $e->getMessage();
+} finally {
+    $conn = null;
+}
 
