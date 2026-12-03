@@ -1,1 +1,128 @@
+<?php
+require_once 'Alumno.php';
 
+function responder($codigo, $mensaje, $cuerpo = "") {
+    header("HTTP/1.1 $codigo $mensaje");
+    header("Content-Type: application/json");
+    echo $cuerpo;
+    exit;
+}
+
+$metodo = $_SERVER['REQUEST_METHOD'];
+
+$datos = [];
+parse_str(file_get_contents('php://input'), $datos);
+
+switch ($metodo) {
+
+    case 'GET':
+        $curso = $_GET['curso'] ?? '';
+        $alumnos = Alumno::getAlumnosByCurso($curso);
+        if (count($alumnos) == 0) {
+            responder(404, "ALUMNOS NO ENCONTRADOS");
+        }
+        $resultado = [];
+        foreach ($alumnos as $a) {
+            $resultado[] = [
+                'matricula' => $a->getMatricula(),
+                'nombre'    => $a->getNombre(),
+                'apellidos' => $a->getApellidos(),
+                'curso'     => $a->getCurso()
+            ];
+        }
+        responder(200, "OK", json_encode($resultado));
+        break;
+
+    case 'DELETE':
+        $matricula = $_GET['matricula'] ?? $datos['matricula'] ?? '';
+        $alumno = Alumno::getAlumnoByMatricula($matricula);
+        if (!$alumno) {
+            responder(404, "ALUMNO NO ENCONTRADO");
+        }
+        $alumno->delete();
+        responder(200, "ALUMNO BORRADO CORRECTAMENTE");
+        break;
+
+    case 'POST':
+        $matricula = $_POST['matricula'] ?? '';
+        $nombre    = $_POST['nombre'] ?? '';
+        $apellidos = $_POST['apellidos'] ?? '';
+        $curso     = $_POST['curso'] ?? '';
+        if (Alumno::getAlumnoByMatricula($matricula)) {
+            responder(409, "CONFLICTO, ALUMNO CON LA MISMA MATRICULA");
+        }
+        $alumno = new Alumno($matricula, $nombre, $apellidos, $curso);
+        $alumno->insert();
+        responder(200, "ALUMNO INSERTADO CORRECTAMENTE");
+        break;
+
+    case 'PUT':
+        $matricula = $datos['matricula'] ?? $_GET['matricula'] ?? '';
+        $curso     = $datos['curso'] ?? $_GET['curso'] ?? '';
+        $alumno = Alumno::getAlumnoByMatricula($matricula);
+        if (!$alumno) {
+            responder(404, "ALUMNO NO ENCONTRADO");
+        }
+        $alumno->setCurso($curso);
+        $alumno->update();
+        responder(200, "CURSO MODIFICADO CORRECTAMENTE");
+        break;
+
+    default:
+        responder(400, "MÉTODO NO SOPORTADO");
+}
+
+<?php
+$urlServicio = "http://localhost/alumnos.php";
+
+function peticion($url, $metodo, $datos = null) {
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HEADER, true);
+    curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $metodo);
+    if ($datos !== null) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($datos));
+    }
+    $respuesta   = curl_exec($ch);
+    $codigo      = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $tamCabecera = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    curl_close($ch);
+
+    $cabeceras = substr($respuesta, 0, $tamCabecera);
+    $cuerpo    = substr($respuesta, $tamCabecera);
+
+    $mensaje = "";
+    if (preg_match('#^HTTP/\S+\s+\d+\s+(.*)$#m', $cabeceras, $m)) {
+        $mensaje = trim($m[1]);
+    }
+    return [$codigo, $mensaje, $cuerpo];
+}
+
+function cambiaCurso($url, $matricula, $cursoNuevo) {
+    list($codigo, $mensaje, ) = peticion($url, 'PUT', [
+        'matricula' => $matricula,
+        'curso'     => $cursoNuevo
+    ]);
+    return "$codigo $mensaje";
+}
+
+$curso = $_GET['curso'] ?? '';
+list($codigo, $mensaje, $cuerpo) = peticion($urlServicio . "?curso=" . urlencode($curso), 'GET');
+
+if ($codigo == 200) {
+    $alumnos = json_decode($cuerpo, true);
+    echo "<table border='1'>
+            <tr><th>Matrícula</th><th>Nombre</th><th>Apellidos</th><th>Curso</th></tr>";
+    foreach ($alumnos as $a) {
+        echo "<tr>
+                <td>" . htmlspecialchars($a['matricula']) . "</td>
+                <td>" . htmlspecialchars($a['nombre']) . "</td>
+                <td>" . htmlspecialchars($a['apellidos']) . "</td>
+                <td>" . htmlspecialchars($a['curso']) . "</td>
+              </tr>";
+    }
+    echo "</table>";
+} else {
+    echo "Error $codigo: $mensaje";
+}
