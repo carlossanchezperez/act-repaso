@@ -1,1 +1,141 @@
+<?php
+abstract class BibliotecaDB {
+    public static function connectDB() {
+        try {
+            $conn = new PDO("mysql:host=localhost;dbname=biblioteca;charset=utf8", "root", "");
+            $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            return $conn;
+        } catch (PDOException $e) {
+            die("Error de conexión: " . $e->getMessage());
+        }
+    }
+}
 
+<?php
+require_once 'BibliotecaDB.php';
+
+class Libro {
+    private $id;
+    private $titulo;
+    private $autor;
+    private $anio;
+
+    public function __construct($id = 0, $titulo = "", $autor = "", $anio = 0) {
+        $this->id     = $id;
+        $this->titulo = $titulo;
+        $this->autor  = $autor;
+        $this->anio   = $anio;
+    }
+
+    public function getId()     { return $this->id; }
+    public function getTitulo() { return $this->titulo; }
+    public function getAutor()  { return $this->autor; }
+    public function getAnio()   { return $this->anio; }
+
+    public function insert() {
+        $conn = BibliotecaDB::connectDB();
+        $st = $conn->prepare("INSERT INTO libro (titulo, autor, anio) VALUES (:t, :a, :n)");
+        $st->execute([':t' => $this->titulo, ':a' => $this->autor, ':n' => $this->anio]);
+        $this->id = $conn->lastInsertId();
+        $conn = null;
+    }
+
+    public function delete() {
+        $conn = BibliotecaDB::connectDB();
+        $st = $conn->prepare("DELETE FROM libro WHERE id = :id");
+        $st->execute([':id' => $this->id]);
+        $conn = null;
+    }
+
+    public static function getLibros() {
+        $conn = BibliotecaDB::connectDB();
+        $st = $conn->query("SELECT id, titulo, autor, anio FROM libro");
+        $libros = [];
+        while ($f = $st->fetch(PDO::FETCH_ASSOC)) {
+            $libros[] = new Libro($f['id'], $f['titulo'], $f['autor'], $f['anio']);
+        }
+        $conn = null;
+        return $libros;
+    }
+
+    public static function getLibroById($id) {
+        $conn = BibliotecaDB::connectDB();
+        $st = $conn->prepare("SELECT id, titulo, autor, anio FROM libro WHERE id = :id");
+        $st->execute([':id' => $id]);
+        $f = $st->fetch(PDO::FETCH_ASSOC);
+        $conn = null;
+        if ($f) {
+            return new Libro($f['id'], $f['titulo'], $f['autor'], $f['anio']);
+        }
+        return false;
+    }
+}
+
+<?php
+require_once '../Model/Libro.php';
+
+$libros = Libro::getLibros();
+include '../View/index_view.php';
+
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Biblioteca</title></head>
+<body>
+    <h1>Libros</h1>
+    <table border="1">
+        <tr><th>ID</th><th>Título</th><th>Autor</th><th>Año</th><th></th></tr>
+        <?php foreach ($libros as $libro): ?>
+        <tr>
+            <td><?= $libro->getId() ?></td>
+            <td><?= htmlspecialchars($libro->getTitulo()) ?></td>
+            <td><?= htmlspecialchars($libro->getAutor()) ?></td>
+            <td><?= $libro->getAnio() ?></td>
+            <td><a href="borraLibro.php?id=<?= $libro->getId() ?>">Borrar</a></td>
+        </tr>
+        <?php endforeach; ?>
+    </table>
+    <p><a href="nuevoLibro.php">Nuevo libro</a></p>
+</body>
+</html>
+
+<?php
+require_once '../Model/Libro.php';
+
+$id = $_GET['id'] ?? 0;
+$libro = Libro::getLibroById($id);
+if ($libro) {
+    $libro->delete();
+}
+header("Location: index.php");
+exit;
+
+<?php
+include '../View/nuevoLibro_view.php';
+
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Nuevo libro</title></head>
+<body>
+    <h1>Nuevo libro</h1>
+    <form action="grabaLibro.php" method="post">
+        <label>Título: <input type="text" name="titulo" required></label><br>
+        <label>Autor: <input type="text" name="autor" required></label><br>
+        <label>Año: <input type="number" name="anio" required></label><br>
+        <input type="submit" value="Grabar">
+    </form>
+    <p><a href="index.php">Volver</a></p>
+</body>
+</html>
+
+<?php
+require_once '../Model/Libro.php';
+
+$titulo = $_POST['titulo'] ?? '';
+$autor  = $_POST['autor'] ?? '';
+$anio   = $_POST['anio'] ?? 0;
+
+$libro = new Libro(0, $titulo, $autor, $anio);
+$libro->insert();
+
+header("Location: index.php");
+exit;
